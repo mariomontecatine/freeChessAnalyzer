@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Chess.com to Lichess",
+  "version": "1.0",
+  "description": "Export your games from Chess.com to Lichess with one click. Learning from your mistakes should be free.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": [
+    "https://www.chess.com/*",
+    "https://api.chess.com/*",
+    "https://lichess.org/*"
+  ],
+  "action": {
+    "default_title": "Analyze on Lichess",
+    "default_icon": {
+      "16": "logo.png",
+      "48": "logo.png",
+      "128": "logo.png"
+    }
+  },
+  "icons": {
+    "16": "logo.png",
+    "48": "logo.png",
+    "128": "logo.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.chess.com/*"],
+      "js": ["content.js"]
+    }
+  ]
+}
