@@ -1,14 +1,22 @@
-# OS
-.DS_Store
-Thumbs.db
-
-# Editors
-.vscode/
-.idea/
-*.swp
-*.swo
+# Dependencies
+node_modules/
 
 # Build / packaging
 dist/
 *.zip
 *.crx
+*.pem
+
+# Tooling caches
+.eslintcache
+
+# Local agent/editor state
+.claude/
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

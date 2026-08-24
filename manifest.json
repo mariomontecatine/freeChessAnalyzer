@@ -1,34 +1,39 @@
 {
   "manifest_version": 3,
   "name": "Chess.com to Lichess",
-  "version": "1.1",
-  "description": "Export your games from Chess.com to Lichess with one click. Learning from your mistakes should be free.",
-  "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
+  "version": "1.2.0",
+  "description": "Export your Chess.com games to Lichess in one click. Learning from your mistakes should be free.",
+  "homepage_url": "https://github.com/mariomontecatine/freeChessAnalyzer",
+  "minimum_chrome_version": "102",
+  "permissions": ["scripting", "storage", "contextMenus"],
   "host_permissions": [
     "https://www.chess.com/*",
+    "https://chess.com/*",
     "https://api.chess.com/*",
     "https://lichess.org/*"
   ],
   "action": {
-    "default_title": "Analyze on Lichess",
+    "default_title": "Analyse on Lichess",
     "default_icon": {
-      "16": "logo.png",
-      "48": "logo.png",
-      "128": "logo.png"
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
     }
   },
   "icons": {
-    "16": "logo.png",
-    "48": "logo.png",
-    "128": "logo.png"
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
   },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "src/background.js",
+    "type": "module"
   },
   "content_scripts": [
     {
-      "matches": ["*://*.chess.com/*"],
-      "js": ["content.js"]
+      "matches": ["https://www.chess.com/*", "https://chess.com/*"],
+      "js": ["src/content.js"],
+      "run_at": "document_idle"
     }
   ]
 }
