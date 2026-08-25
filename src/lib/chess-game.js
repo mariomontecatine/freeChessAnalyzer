@@ -175,16 +175,10 @@ export function findGameById(games, id) {
 }
 
 /**
- * Where to send the user once the PGN is on Lichess.
+ * Lichess' PGN import page.
  *
- * `/analysis/<id>` opens the analysis board with the local engine available to
- * anonymous users; `/<id>` is the plain replay view.
- *
- * @param {string} lichessGameId
- * @param {boolean} analyse
- * @returns {string}
+ * The PGN is filled into this page's form rather than passed as a query
+ * parameter: `/paste?pgn=…` returns HTTP 400 beyond roughly 2 KB of query
+ * string, and a Chess.com PGN with clock annotations is comfortably larger.
  */
-export function lichessGameUrl(lichessGameId, analyse) {
-  const base = "https://lichess.org";
-  return analyse ? `${base}/analysis/${lichessGameId}` : `${base}/${lichessGameId}`;
-}
+export const LICHESS_PASTE_URL = "https://lichess.org/paste";

@@ -36,9 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - All network access moved to the service worker; the Lichess import now uses
   `POST /api/import` plus `chrome.tabs.create`, removing the pop-up-blocker risk
   of a `target="_blank"` form submission.
-- The auto-analyse toggle now opens `lichess.org/analysis/<id>`. The previous
-  `analyse=1` form field was a no-op: anonymous imports cannot request
-  server-side computer analysis on Lichess.
+- The PGN is now handed to Lichess' own import form in a new tab, which is
+  filled and submitted by an injected script, instead of being posted to
+  `/api/import` from the extension. The previous `analyse=1` field was a no-op
+  for two reasons found in lila's `Importer.scala`: the analysis is queued only
+  on the HTML branch of `/import`, never on the JSON branch, and only when the
+  request carries a logged-in session. Cross-origin POSTs to `/import` are
+  rejected with HTTP 403, so submitting from inside the Lichess tab is the only
+  way to satisfy both conditions.
 - Toasts render inside a shadow root with `role="status"`, so Chess.com's CSS
   cannot affect them and screen readers announce them.
 - Removed the unused `activeTab` permission; `scripting` is now actually used.

@@ -3,13 +3,14 @@ import {
   archiveUrl,
   callbackUrl,
   findGameById,
-  lichessGameUrl,
+  LICHESS_PASTE_URL,
   parseGameRef,
 } from "./lib/chess-game.js";
 
 const MENU_ID = "toggleAutoAnalyse";
 const CONTENT_SCRIPT = "src/content.js";
 const REQUEST_TIMEOUT_MS = 10_000;
+const TAB_LOAD_TIMEOUT_MS = 15_000;
 
 /** Tabs with an export already in flight, so a double click cannot import twice. */
 const busyTabs = new Set();
@@ -163,27 +164,74 @@ async function fetchPgnFromArchives(game, gameId) {
   );
 }
 
-/** Imports a PGN into Lichess and returns the URL to open. */
-async function importToLichess(pgn, analyse) {
-  const response = await fetchWithTimeout("https://lichess.org/api/import", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Accept: "application/json",
-    },
-    body: new URLSearchParams({ pgn }).toString(),
+/**
+ * Runs inside the Lichess import page.
+ *
+ * Submitting from within lichess.org is what makes the computer-analysis
+ * request possible at all: the POST then carries `Origin: https://lichess.org`
+ * (lila rejects cross-origin POSTs to /import with HTTP 403) and the user's
+ * session cookie, which is what lila's `ctx.me` check requires before it will
+ * queue a fishnet analysis.
+ */
+function fillLichessImportForm(pgn, analyse) {
+  const form = document.querySelector('form[action="/import"]');
+  const textarea = form?.querySelector('textarea[name="pgn"]');
+  if (!textarea) return false;
+
+  textarea.value = pgn;
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+
+  const analyseBox = form.querySelector('input[name="analyse"]');
+  if (analyseBox) analyseBox.checked = Boolean(analyse);
+
+  // requestSubmit runs the page's own submit handlers; submit() does not.
+  if (typeof form.requestSubmit === "function") form.requestSubmit();
+  else form.submit();
+  return true;
+}
+
+/** Resolves once `tabId` has finished loading, or after a timeout. */
+function whenTabLoaded(tabId) {
+  return new Promise((resolve) => {
+    const done = () => {
+      chrome.tabs.onUpdated.removeListener(listener);
+      clearTimeout(timer);
+      resolve();
+    };
+    const listener = (id, info) => {
+      if (id === tabId && info.status === "complete") done();
+    };
+    const timer = setTimeout(done, TAB_LOAD_TIMEOUT_MS);
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+}
+
+/**
+ * Opens Lichess' import page and hands it the PGN.
+ *
+ * Importing through `POST /api/import` from here would be simpler, but that
+ * endpoint's JSON branch never queues an analysis — lila only calls fishnet on
+ * the HTML branch of /import, which is unreachable from an extension origin.
+ */
+async function openLichessImport(pgn, analyse, openerTab) {
+  const tab = await chrome.tabs.create({
+    url: LICHESS_PASTE_URL,
+    index: openerTab.index + 1,
   });
 
-  if (response.status === 429) {
-    throw new Error("Lichess rate limit reached. Try again in a few minutes.");
-  }
-  if (!response.ok) {
-    throw new Error(`Lichess rejected the import (HTTP ${response.status}).`);
-  }
+  await whenTabLoaded(tab.id);
 
-  const { id } = await response.json();
-  if (!id) throw new Error("Lichess did not return a game id.");
-  return lichessGameUrl(id, analyse);
+  const [result] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: fillLichessImportForm,
+    args: [pgn, analyse],
+  });
+
+  if (result?.result !== true) {
+    throw new Error(
+      "Could not fill the Lichess import form. Paste the PGN manually in the tab that just opened.",
+    );
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -217,10 +265,9 @@ async function exportGame(tab) {
   const pgn = game.pgn ?? (await fetchPgnFromArchives(game, ref.id));
 
   const analyse = await getAutoAnalyse();
-  await notify(tab.id, "✅ PGN found. Importing into Lichess…");
+  await notify(tab.id, "✅ PGN found. Sending it to Lichess…");
 
-  const url = await importToLichess(pgn, analyse);
-  await chrome.tabs.create({ url, index: tab.index + 1 });
+  await openLichessImport(pgn, analyse, tab);
 }
 
 chrome.action.onClicked.addListener(async (tab) => {

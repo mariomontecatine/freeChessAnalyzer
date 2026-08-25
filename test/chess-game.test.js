@@ -7,7 +7,7 @@ import {
   archiveUrl,
   callbackUrl,
   findGameById,
-  lichessGameUrl,
+  LICHESS_PASTE_URL,
   parseGameRef,
 } from "../src/lib/chess-game.js";
 
@@ -174,12 +174,11 @@ describe("findGameById", () => {
   });
 });
 
-describe("lichessGameUrl", () => {
-  it("opens the analysis board only when auto-analyse is on", () => {
-    assert.equal(
-      lichessGameUrl("abc12345", true),
-      "https://lichess.org/analysis/abc12345",
-    );
-    assert.equal(lichessGameUrl("abc12345", false), "https://lichess.org/abc12345");
+describe("LICHESS_PASTE_URL", () => {
+  it("points at the import page, not at a query-parameter prefill", () => {
+    // /paste?pgn=… answers HTTP 400 past ~2 KB of query string, and a Chess.com
+    // PGN with clock annotations runs to ~4.4 KB.
+    assert.equal(LICHESS_PASTE_URL, "https://lichess.org/paste");
+    assert.ok(!LICHESS_PASTE_URL.includes("?"));
   });
 });

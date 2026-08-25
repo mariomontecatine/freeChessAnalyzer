@@ -24,12 +24,22 @@ flowchart LR
     B --> C["chess.com/callback<br/>live or daily metadata"]
     C -->|PGN embedded| E
     C -->|PGN missing| D["api.chess.com<br/>monthly archives"]
-    D --> E["POST lichess.org/api/import"]
-    E --> F["New tab:<br/>lichess.org/analysis/&lt;id&gt;"]
+    D --> E["New tab:<br/>lichess.org/paste"]
+    E --> F["Injected script fills<br/>the form and submits"]
+    F --> G["lichess.org/&lt;id&gt;<br/>+ analysis queued"]
 ```
 
 All network calls run in the service worker, which holds the host permissions.
-The content script is a toast renderer and nothing else.
+The content script on Chess.com is a toast renderer and nothing else.
+
+The PGN reaches Lichess through its own import form rather than through
+`POST /api/import`, and that is deliberate. lila queues a computer analysis only
+on the HTML branch of `/import`, and it rejects cross-origin POSTs to that route
+with HTTP 403. Submitting from inside the Lichess tab sends
+`Origin: https://lichess.org` plus the user's session cookie, which is what
+lila's `ctx.me` check needs before it will call fishnet. The PGN cannot be passed
+as `/paste?pgn=…` either: that returns HTTP 400 past roughly 2 KB of query
+string, and a Chess.com PGN with clock annotations is about 4.4 KB.
 
 ## Install
 
@@ -53,16 +63,13 @@ npm run package   # -> dist/free-chess-analyzer-<version>.zip
 
 ### Auto-analyse toggle
 
-Right-click the extension icon → **Auto-analyse on Lichess: ON/OFF**.
+Right-click the extension icon → **Auto-analyse on Lichess: ON/OFF**. It controls
+whether the "Request a computer analysis" box on the import form is ticked.
 
-| Setting | Opens                       | Why                                                     |
-| ------- | --------------------------- | ------------------------------------------------------- |
-| ON      | `lichess.org/analysis/<id>` | Analysis board with the in-browser Stockfish available. |
-| OFF     | `lichess.org/<id>`          | Plain replay view.                                      |
-
-> Server-side computer analysis on Lichess requires a Lichess account and cannot
-> be requested for anonymous imports, so the extension opens the analysis board
-> with the local engine instead.
+> **A Lichess account is required for engine analysis.** lila only queues a
+> fishnet analysis when the import request carries a logged-in session, so with
+> the toggle ON and no Lichess login the game still imports and opens — just
+> without the server-side analysis. The board's local engine works either way.
 
 ## Supported URLs
 
@@ -83,7 +90,8 @@ importing a stranger's game.
 
 - The game must be **finished**; ongoing games have no PGN yet.
 - Games that ended seconds ago may not be in the public archive yet — retry shortly.
-- Lichess rate-limits anonymous imports to 100 games per hour.
+- Lichess rate-limits imports to 200 games/hour when logged in, 100 when not.
+- Server-side computer analysis requires a Lichess account.
 
 ## Troubleshooting
 
