@@ -6,7 +6,7 @@
   "description": "Chrome extension that exports Chess.com games to Lichess for free analysis.",
   "license": "Apache-2.0",
   "scripts": {
-    "test": "node --test \"test/**/*.test.js\"",
+    "test": "node --test",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
