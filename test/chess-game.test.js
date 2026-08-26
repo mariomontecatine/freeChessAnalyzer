@@ -9,6 +9,8 @@ import {
   findGameById,
   LICHESS_PASTE_URL,
   parseGameRef,
+  mentionsBothPlayers,
+  pickGameRef,
 } from "../src/lib/chess-game.js";
 
 describe("parseGameRef", () => {
@@ -20,8 +22,9 @@ describe("parseGameRef", () => {
       ["https://www.chess.com/daily/game/123456", { id: "123456", type: "daily" }],
       ["https://www.chess.com/analysis/game/live/42", { id: "42", type: "live" }],
       ["https://www.chess.com/analysis/game/daily/42", { id: "42", type: "daily" }],
-      // Category not stated: reported as ambiguous rather than guessed.
+      // What Chess.com leaves in the address bar when a game ends.
       ["https://www.chess.com/game/777", { id: "777", type: null }],
+      ["https://www.chess.com/game/173565275452", { id: "173565275452", type: null }],
     ];
     for (const [url, expected] of cases) {
       assert.deepEqual(parseGameRef(url), expected, url);
@@ -171,6 +174,88 @@ describe("findGameById", () => {
     for (const payload of [undefined, null, {}, "games"]) {
       assert.equal(findGameById(payload, "1"), null);
     }
+  });
+});
+
+describe("pickGameRef", () => {
+  const live = (id) => `https://www.chess.com/game/live/${id}`;
+
+  it("trusts the canonical URL above everything else", () => {
+    const ref = pickGameRef({
+      canonical: live("111"),
+      og: live("222"),
+      inDialog: [live("333")],
+      anywhere: [live("444")],
+    });
+    assert.deepEqual(ref, { id: "111", type: "live" });
+  });
+
+  it("falls back to og:url", () => {
+    assert.deepEqual(pickGameRef({ og: live("222"), anywhere: [live("444")] }), {
+      id: "222",
+      type: "live",
+    });
+  });
+
+  it("prefers a link inside the end-of-game dialog over the rest of the page", () => {
+    const ref = pickGameRef({
+      inDialog: [live("333")],
+      anywhere: [live("999999")],
+    });
+    assert.deepEqual(ref, { id: "333", type: "live" });
+  });
+
+  it("picks the newest id when a page lists several games", () => {
+    // Ids grow monotonically, so the highest is the game just played.
+    const ref = pickGameRef({
+      anywhere: [live("108316761801"), live("99"), live("108316761900")],
+    });
+    assert.deepEqual(ref, { id: "108316761900", type: "live" });
+  });
+
+  it("keeps daily games", () => {
+    assert.deepEqual(
+      pickGameRef({ anywhere: ["https://www.chess.com/game/daily/650046245"] }),
+      { id: "650046245", type: "daily" },
+    );
+  });
+
+  it("ignores links that are not games", () => {
+    const ref = pickGameRef({
+      canonical: "https://www.chess.com/play",
+      anywhere: [
+        "https://www.chess.com/games/archive/erik",
+        "https://www.chess.com/member/erik",
+        "https://www.chess.com/play/online",
+      ],
+    });
+    assert.equal(ref, null);
+  });
+
+  it("returns null for an empty page", () => {
+    assert.equal(pickGameRef({}), null);
+    assert.equal(pickGameRef(), null);
+  });
+});
+
+describe("mentionsBothPlayers", () => {
+  const headers = { White: "mariomontecatine", Black: "Garguera" };
+
+  it("matches a Chess.com game title regardless of case", () => {
+    assert.ok(
+      mentionsBothPlayers("Chess: MarioMontecatine vs Garguera - Chess.com", headers),
+    );
+  });
+
+  it("rejects a title naming only one player", () => {
+    assert.ok(!mentionsBothPlayers("Chess: mariomontecatine vs Someone", headers));
+  });
+
+  it("rejects empty or incomplete input", () => {
+    assert.ok(!mentionsBothPlayers("", headers));
+    assert.ok(!mentionsBothPlayers("a vs b", {}));
+    assert.ok(!mentionsBothPlayers(undefined, headers));
+    assert.ok(!mentionsBothPlayers("x", { White: "a" }));
   });
 });
 

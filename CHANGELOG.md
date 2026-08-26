@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `chess.com/game/<id>` works again. This is the URL Chess.com leaves in the
+  address bar when a game ends — the moment you most want to analyse it — and it
+  was being rejected as ambiguous. Both callback namespaces are now queried;
+  only one answers except for the low id range where live and daily still
+  overlap, where the page title breaks the tie.
+
+- A game that has just finished can now be exported. Chess.com's play interface
+  leaves the URL at `/play/online` and shows the result in a modal, so there is
+  no id to parse; the extension now reads the game from the page itself when the
+  URL has none.
+
 - **Daily games imported the wrong game.** Every request went to
   `/callback/live/game/<id>`. Live and daily ids share a numbering space, so
   that endpoint returns HTTP 200 with a _different, unrelated_ game rather than

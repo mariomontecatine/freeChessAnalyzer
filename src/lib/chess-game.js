@@ -45,10 +45,10 @@ export function parseGameRef(rawUrl) {
   if (GAME_TYPES.includes(first) && second === "game" && isNumericId(third)) {
     return { id: third, type: first };
   }
-  // /game/123 — the id is valid but the category is not stated. Live and daily
-  // ids share a numbering space and BOTH callback endpoints answer 200 for the
-  // same number with *different* games, so guessing here would silently import
-  // a stranger's game. Report the ambiguity instead.
+  // /game/123 — this is what Chess.com leaves in the address bar when a game
+  // ends, so it matters most of all. The category is missing and live and daily
+  // ids share a numbering space, so the caller must resolve it by asking both
+  // callback endpoints rather than guessing.
   if (first === "game" && isNumericId(second)) {
     return { id: second, type: null };
   }
@@ -172,6 +172,80 @@ export function findGameById(games, id) {
       return ref !== null && ref.id === id;
     }) ?? null
   );
+}
+
+/**
+ * Extracts every game reference found in a list of URL-ish strings, keeping the
+ * first occurrence of each id.
+ *
+ * @param {Array<string>} values
+ * @returns {Array<{id: string, type: 'live'|'daily'}>}
+ */
+export function collectGameRefs(values = []) {
+  const seen = new Set();
+  const refs = [];
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    const ref = parseGameRef(value);
+    if (!ref?.type || seen.has(ref.id)) continue;
+    seen.add(ref.id);
+    refs.push(ref);
+  }
+  return refs;
+}
+
+/** Game ids grow monotonically, so the largest is the most recently played. */
+function newest(refs) {
+  return refs.reduce(
+    (best, ref) => (best === null || Number(ref.id) > Number(best.id) ? ref : best),
+    null,
+  );
+}
+
+/**
+ * Picks the game a page is "about" from the links it exposes.
+ *
+ * Needed because Chess.com's play interface keeps the URL at /play/online when
+ * a game ends and shows the result in a modal, so there is no id to parse. The
+ * strategies run in descending order of confidence, and none of them depends on
+ * Chess.com's class names:
+ *
+ *   1. `<link rel=canonical>` / `og:url` — what the page says it is.
+ *   2. Links inside an open dialog — the end-of-game modal.
+ *   3. Any game link on the page, newest id first.
+ *
+ * @param {{canonical?: string, og?: string, inDialog?: string[], anywhere?: string[]}} page
+ * @returns {{id: string, type: 'live'|'daily'}|null}
+ */
+export function pickGameRef(page = {}) {
+  for (const value of [page.canonical, page.og]) {
+    const ref = parseGameRef(value ?? "");
+    if (ref?.type) return ref;
+  }
+  for (const list of [page.inDialog, page.anywhere]) {
+    const refs = collectGameRefs(list ?? []);
+    if (refs.length > 0) return newest(refs);
+  }
+  return null;
+}
+
+/**
+ * Whether a page's title refers to both players of a game.
+ *
+ * Used only to break a tie when a bare `/game/<id>` URL resolves in both the
+ * live and the daily namespace, which happens for the low id ranges where the
+ * two overlap.
+ *
+ * @param {string} text Page title, or any text identifying the game.
+ * @param {Record<string, string>} pgnHeaders
+ * @returns {boolean}
+ */
+export function mentionsBothPlayers(text, pgnHeaders = {}) {
+  const haystack = String(text ?? "").toLowerCase();
+  const white = String(pgnHeaders.White ?? "").toLowerCase();
+  const black = String(pgnHeaders.Black ?? "").toLowerCase();
+  if (!haystack || !white || !black) return false;
+  return haystack.includes(white) && haystack.includes(black);
 }
 
 /**

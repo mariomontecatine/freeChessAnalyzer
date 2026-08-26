@@ -5,6 +5,8 @@ import {
   findGameById,
   LICHESS_PASTE_URL,
   parseGameRef,
+  mentionsBothPlayers,
+  pickGameRef,
 } from "./lib/chess-game.js";
 
 const MENU_ID = "toggleAutoAnalyse";
@@ -110,27 +112,67 @@ async function fetchWithTimeout(url, options = {}) {
   }
 }
 
-/** Fetches the private metadata for a game of a known category. */
-async function fetchGameMetadata(ref) {
-  const response = await fetchWithTimeout(callbackUrl(ref), {
+/**
+ * Fetches a game from one of the two callback namespaces.
+ * Returns null when that namespace has no such game, so the caller can try the
+ * other one instead of treating a 404 as a hard failure.
+ */
+async function fetchGameByType(id, type) {
+  const response = await fetchWithTimeout(callbackUrl({ id, type }), {
     credentials: "include",
   });
 
+  if (response.status === 404) return null;
   if (response.status === 401 || response.status === 403) {
     throw new Error("Log in to Chess.com and try again.");
-  }
-  if (response.status === 404) {
-    throw new Error("Chess.com does not know this game. Is it finished?");
   }
   if (!response.ok) {
     throw new Error(`Chess.com did not return the game (HTTP ${response.status}).`);
   }
 
   const data = await response.json();
-  if (!data?.game?.pgnHeaders) {
-    throw new Error("Chess.com returned no data for this game.");
+  return data?.game?.pgnHeaders ? data.game : null;
+}
+
+/**
+ * Resolves a reference to the actual game.
+ *
+ * A bare `/game/<id>` URL — what Chess.com leaves in the address bar when a game
+ * ends — does not say whether the id belongs to the live or the daily namespace.
+ * Both are asked: in practice only one answers, because the id ranges have long
+ * since diverged. For the low ids where they still overlap, both answer with
+ * *different* games, and the page title decides which one is on screen.
+ */
+async function resolveGame(ref, tabId) {
+  const missing = () =>
+    new Error("Chess.com does not have this game yet. Is it finished?");
+
+  if (ref.type) {
+    const game = await fetchGameByType(ref.id, ref.type);
+    if (!game) throw missing();
+    return game;
   }
-  return data.game;
+
+  const found = (
+    await Promise.all([
+      fetchGameByType(ref.id, "live"),
+      fetchGameByType(ref.id, "daily"),
+    ])
+  ).filter(Boolean);
+
+  if (found.length === 0) throw missing();
+  if (found.length === 1) return found[0];
+
+  const page = await readPageContext(tabId);
+  const identity = `${page.title ?? ""} ${page.ogTitle ?? ""}`;
+  const matches = found.filter((game) =>
+    mentionsBothPlayers(identity, game.pgnHeaders),
+  );
+  if (matches.length === 1) return matches[0];
+
+  throw new Error(
+    "A live and a daily game share this number. Open the game from its own page to disambiguate.",
+  );
 }
 
 /** Walks the candidate monthly archives looking for the game's PGN. */
@@ -162,6 +204,47 @@ async function fetchPgnFromArchives(game, gameId) {
   throw new Error(
     "PGN not published yet — the game may still be processing. Wait a few seconds and retry.",
   );
+}
+
+/**
+ * Runs inside the Chess.com page. Gathers anything that looks like a link to a
+ * game so the service worker can work out which game is on screen.
+ *
+ * Returns raw strings rather than a parsed result because the parsing lives in
+ * the unit-tested library, which a content script cannot import.
+ */
+function collectGameLinks() {
+  const inDialog = [];
+  const anywhere = [];
+
+  for (const anchor of document.querySelectorAll("a[href]")) {
+    if (!/\/(?:game|live|daily)\//.test(anchor.href)) continue;
+    const dialog = anchor.closest('[role="dialog"], dialog, [class*="modal"]');
+    (dialog ? inDialog : anywhere).push(anchor.href);
+  }
+
+  return {
+    canonical: document.querySelector('link[rel="canonical"]')?.href,
+    og: document.querySelector('meta[property="og:url"]')?.content,
+    title: document.title,
+    ogTitle: document.querySelector('meta[property="og:title"]')?.content,
+    inDialog,
+    anywhere,
+  };
+}
+
+/** Reads the links and titles the Chess.com page exposes. */
+async function readPageContext(tabId) {
+  try {
+    const [outcome] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: collectGameLinks,
+    });
+    return outcome?.result ?? {};
+  } catch (error) {
+    console.warn("[lichess-export] could not scan the page:", error);
+    return {};
+  }
 }
 
 /**
@@ -239,18 +322,14 @@ async function openLichessImport(pgn, analyse, openerTab) {
 /* -------------------------------------------------------------------------- */
 
 async function exportGame(tab) {
-  const ref = parseGameRef(tab.url);
+  // The URL is the fastest source. Chess.com's play interface can also leave it
+  // without any id at all, in which case the page itself is asked.
+  const ref = parseGameRef(tab.url) ?? pickGameRef(await readPageContext(tab.id));
+
   if (!ref) {
-    await notify(tab.id, "⚠️ Open a finished game first.", "error");
-    return;
-  }
-  if (ref.type === null) {
-    // Live and daily ids share a numbering space and both endpoints answer for
-    // the same number with different games. Refusing beats importing a random
-    // stranger's game.
     await notify(
       tab.id,
-      "⚠️ This URL does not say whether the game is live or daily. Open it from the game page.",
+      "⚠️ No finished game found on this page. Open the game or its review.",
       "error",
     );
     return;
@@ -258,7 +337,7 @@ async function exportGame(tab) {
 
   await notify(tab.id, "⏳ Fetching the PGN from Chess.com…");
 
-  const game = await fetchGameMetadata(ref);
+  const game = await resolveGame(ref, tab.id);
   // The callback endpoint returns an encoded `moveList` rather than a PGN for
   // the game types checked so far, but it costs one property read to skip the
   // archive round-trip whenever a PGN is present.

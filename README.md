@@ -71,20 +71,34 @@ whether the "Request a computer analysis" box on the import form is ticked.
 > the toggle ON and no Lichess login the game still imports and opens — just
 > without the server-side analysis. The board's local engine works either way.
 
-## Supported URLs
+## Where it finds the game
+
+The game id is read from the URL when it is there:
 
 | Pattern                                     | Example                                  |
 | ------------------------------------------- | ---------------------------------------- |
+| `chess.com/game/<id>`                       | `chess.com/game/173565275452`            |
 | `chess.com/game/live/<id>`                  | `chess.com/game/live/123456789`          |
-| `chess.com/live/game/<id>`                  | `chess.com/live/game/123456789`          |
 | `chess.com/game/daily/<id>`                 | `chess.com/game/daily/123456`            |
-| `chess.com/daily/game/<id>`                 | `chess.com/daily/game/123456`            |
+| `chess.com/live/game/<id>`                  | `chess.com/live/game/123456789`          |
 | `chess.com/analysis/game/{live,daily}/<id>` | `chess.com/analysis/game/live/123456789` |
 
-A URL that does not state the category (`chess.com/game/<id>`) is rejected on
-purpose: live and daily ids share a numbering space and both callback endpoints
-answer for the same number with different games, so guessing would risk
-importing a stranger's game.
+The first one is the important one: it is what Chess.com leaves in the address
+bar when a game ends, which is exactly when you want to analyse it. It does not
+say whether the id is a live or a daily game, and the two share a numbering
+space, so both callback namespaces are asked. In practice only one answers,
+because the id ranges diverged years ago; for the low ids where they still
+overlap, both answer with different games and the page title decides.
+
+Those are the only routes Chess.com serves a game on. `/game/review/<id>`,
+`/play/game/<id>` and `/analysis/game/<id>` all answer 404.
+
+That matters because **a game you just finished usually has no id in the URL at
+all**: the play interface keeps you on `chess.com/play/online` and shows the
+result in a modal. So when the URL carries no game, the extension reads the page
+instead — the canonical/`og:url` tags first, then links inside the open dialog,
+then any game link on the page, newest id first. None of that depends on
+Chess.com's class names.
 
 ## Limitations
 
