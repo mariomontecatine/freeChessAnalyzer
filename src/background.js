@@ -3,6 +3,7 @@ import {
   archiveUrl,
   callbackUrl,
   findGameById,
+  isLichessUrl,
   LICHESS_PASTE_URL,
   parseGameRef,
   mentionsBothPlayers,
@@ -153,14 +154,21 @@ async function resolveGame(ref, tabId) {
     return game;
   }
 
-  const found = (
-    await Promise.all([
-      fetchGameByType(ref.id, "live"),
-      fetchGameByType(ref.id, "daily"),
-    ])
-  ).filter(Boolean);
+  // allSettled, not all: a 401 or a 5xx on one namespace must not discard a
+  // perfectly good answer from the other. The error is only surfaced when
+  // neither namespace produced a game.
+  const outcomes = await Promise.allSettled([
+    fetchGameByType(ref.id, "live"),
+    fetchGameByType(ref.id, "daily"),
+  ]);
+  const found = outcomes
+    .filter((outcome) => outcome.status === "fulfilled" && outcome.value)
+    .map((outcome) => outcome.value);
 
-  if (found.length === 0) throw missing();
+  if (found.length === 0) {
+    const failure = outcomes.find((outcome) => outcome.status === "rejected");
+    throw failure ? failure.reason : missing();
+  }
   if (found.length === 1) return found[0];
 
   const page = await readPageContext(tabId);
@@ -177,8 +185,10 @@ async function resolveGame(ref, tabId) {
 
 /** Walks the candidate monthly archives looking for the game's PGN. */
 async function fetchPgnFromArchives(game, gameId) {
-  const username = game.pgnHeaders.White;
-  if (!username) throw new Error("Game metadata has no player information.");
+  const username = game.pgnHeaders?.White;
+  if (typeof username !== "string" || !username) {
+    throw new Error("Game metadata has no player information.");
+  }
 
   const months = archiveMonths(game);
   if (months.length === 0) {
@@ -273,19 +283,42 @@ function fillLichessImportForm(pgn, analyse) {
   return true;
 }
 
-/** Resolves once `tabId` has finished loading, or after a timeout. */
+/** Resolves once `tabId` has finished loading, is gone, or the timeout expires. */
 function whenTabLoaded(tabId) {
   return new Promise((resolve) => {
+    let settled = false;
     const done = () => {
-      chrome.tabs.onUpdated.removeListener(listener);
+      if (settled) return;
+      settled = true;
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.tabs.onRemoved.removeListener(onRemoved);
       clearTimeout(timer);
       resolve();
     };
-    const listener = (id, info) => {
-      if (id === tabId && info.status === "complete") done();
+    // The URL is checked too: a freshly created tab can report "complete" for
+    // its initial blank document before the navigation to Lichess even starts.
+    const onUpdated = (id, info, updated) => {
+      if (id === tabId && info.status === "complete" && isLichessUrl(updated?.url)) {
+        done();
+      }
     };
+    const onRemoved = (id) => {
+      if (id === tabId) done();
+    };
+
     const timer = setTimeout(done, TAB_LOAD_TIMEOUT_MS);
-    chrome.tabs.onUpdated.addListener(listener);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved.addListener(onRemoved);
+
+    // The page can be up before the listener is attached — on a warm connection
+    // that is the common case. Without this poll the export would then sit out
+    // the whole timeout with the finished page already on screen.
+    chrome.tabs.get(tabId).then(
+      (tab) => {
+        if (tab.status === "complete" && isLichessUrl(tab.url)) done();
+      },
+      () => done(), // Tab already closed.
+    );
   });
 }
 
@@ -299,10 +332,25 @@ function whenTabLoaded(tabId) {
 async function openLichessImport(pgn, analyse, openerTab) {
   const tab = await chrome.tabs.create({
     url: LICHESS_PASTE_URL,
+    // Without an explicit window the tab lands in whichever one is focused,
+    // where `openerTab.index` means something else entirely.
+    windowId: openerTab.windowId,
     index: openerTab.index + 1,
+    openerTabId: openerTab.id,
   });
 
   await whenTabLoaded(tab.id);
+
+  // A redirect, a slow load that hit the timeout, or the user typing in the
+  // address bar can all leave something other than Lichess in this tab. The
+  // game is never handed to a page that is not Lichess' own. `url` is only
+  // populated for hosts we hold permission on, so anything else fails closed.
+  const loaded = await chrome.tabs.get(tab.id).catch(() => null);
+  if (!loaded || !isLichessUrl(loaded.url)) {
+    throw new Error(
+      "The Lichess tab went somewhere else before the game could be sent. Try again.",
+    );
+  }
 
   const [result] = await chrome.scripting.executeScript({
     target: { tabId: tab.id },

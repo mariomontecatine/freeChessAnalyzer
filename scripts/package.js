@@ -16,8 +16,31 @@ import {
 } from "node:fs";
 import { join, posix } from "node:path";
 
-/** Paths, relative to the repository root, that ship with the extension. */
-const INCLUDE = ["manifest.json", "src", "icons", "LICENSE", "README.md"];
+/**
+ * Paths, relative to the repository root, that ship with the extension.
+ *
+ * The README stays out on purpose: it is not read at runtime, and shipping the
+ * project's implementation notes inside the uploaded package only gives a store
+ * reviewer prose to interpret. LICENSE stays because Apache-2.0 asks for it.
+ */
+const INCLUDE = ["manifest.json", "src", "icons", "LICENSE"];
+
+/**
+ * MS-DOS timestamp for 1980-01-01 00:00, the earliest the format can express.
+ *
+ * A fixed date keeps builds reproducible, but it has to be a *valid* one:
+ * writing zeroes yields day 0 of month 0, which strict readers reject outright
+ * (Python's zipfile raises "month must be in 1..12"). Layout is
+ * `(year - 1980) << 9 | month << 5 | day`.
+ */
+const DOS_TIME = 0;
+const DOS_DATE = (1 << 5) | 1;
+
+/** Bit 11 of the general-purpose flags: file names are UTF-8. */
+const FLAG_UTF8 = 0x0800;
+
+/** "Version made by": 0x03 = UNIX host, so the mode bits below are honoured. */
+const VERSION_MADE_BY = (3 << 8) | 20;
 
 function collect(entry) {
   const stats = statSync(entry);
@@ -55,9 +78,10 @@ function createZip(files) {
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0); // local file header signature
     local.writeUInt16LE(20, 4); // version needed
-    local.writeUInt16LE(0, 6); // flags
+    local.writeUInt16LE(FLAG_UTF8, 6); // flags
     local.writeUInt16LE(8, 8); // method: deflate
-    local.writeUInt32LE(0, 10); // mtime/mdate: fixed, for reproducible builds
+    local.writeUInt16LE(DOS_TIME, 10); // fixed, for reproducible builds
+    local.writeUInt16LE(DOS_DATE, 12);
     local.writeUInt32LE(checksum, 14);
     local.writeUInt32LE(compressed.length, 18);
     local.writeUInt32LE(data.length, 22);
@@ -66,9 +90,12 @@ function createZip(files) {
 
     const header = Buffer.alloc(46);
     header.writeUInt32LE(0x02014b50, 0); // central directory signature
-    header.writeUInt16LE(20, 4); // version made by
+    header.writeUInt16LE(VERSION_MADE_BY, 4);
     header.writeUInt16LE(20, 6); // version needed
+    header.writeUInt16LE(FLAG_UTF8, 8); // flags
     header.writeUInt16LE(8, 10); // method: deflate
+    header.writeUInt16LE(DOS_TIME, 12);
+    header.writeUInt16LE(DOS_DATE, 14);
     header.writeUInt32LE(checksum, 16);
     header.writeUInt32LE(compressed.length, 20);
     header.writeUInt32LE(data.length, 24);

@@ -12,6 +12,9 @@
     "https://api.chess.com/*",
     "https://lichess.org/*"
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  },
   "action": {
     "default_title": "Analyse on Lichess",
     "default_icon": {

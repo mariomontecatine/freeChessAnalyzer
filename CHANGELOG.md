@@ -4,6 +4,42 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A failure on one callback namespace no longer discards a good answer from the
+  other. `/game/<id>` asks both, and `Promise.all` meant a single 401 or 5xx on
+  the namespace that does not have the game sank the request that did.
+- The Lichess tab is no longer waited on for the full 15 s timeout when it has
+  already finished loading. The listener could be attached after the load event
+  had passed, which on a warm connection is the common case.
+- The new tab now opens in the same window as the game, next to it.
+  `chrome.tabs.create` was given an index but no window, so with more than one
+  window open the tab landed in the focused one at an unrelated position.
+- Toasts are visible again on a backgrounded tab. Fading them in from
+  `requestAnimationFrame` meant nothing was ever shown once the Lichess tab took
+  focus — which is exactly where the Lichess-side failure messages appear.
+- Remote metadata with a non-string `White` header no longer surfaces as
+  "toLowerCase is not a function".
+
+### Security
+
+- The PGN is only ever typed into a page whose origin is `https://lichess.org`.
+  The tab can be navigated away between being created and being scripted; the
+  origin is now re-checked immediately before injection, and fails closed.
+- The MV3 default CSP is stated explicitly in the manifest rather than inherited.
+
+### Changed
+
+- The packaged zip carries valid MS-DOS timestamps. Entries were written with a
+  zeroed date, meaning day 0 of month 0, which strict readers reject outright
+  (Python's `zipfile` raises `month must be in 1..12` on it). Entries are also
+  flagged UTF-8 and marked as a UNIX host, so the `0644` mode already being
+  written is actually honoured.
+- `README.md` is no longer packaged. It is not read at runtime, and the upload
+  has no reason to carry the project's implementation notes.
+
 ## [1.2.0]
 
 ### Fixed

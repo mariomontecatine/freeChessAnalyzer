@@ -149,7 +149,7 @@ export function archiveMonths(game = {}) {
  */
 export function archiveUrl(username, { year, month }) {
   return `https://api.chess.com/pub/player/${encodeURIComponent(
-    username.toLowerCase(),
+    String(username).toLowerCase(),
   )}/games/${year}/${month}`;
 }
 
@@ -248,6 +248,9 @@ export function mentionsBothPlayers(text, pgnHeaders = {}) {
   return haystack.includes(white) && haystack.includes(black);
 }
 
+/** The only origin the PGN is ever handed to. */
+export const LICHESS_ORIGIN = "https://lichess.org";
+
 /**
  * Lichess' PGN import page.
  *
@@ -255,4 +258,23 @@ export function mentionsBothPlayers(text, pgnHeaders = {}) {
  * parameter: `/paste?pgn=…` returns HTTP 400 beyond roughly 2 KB of query
  * string, and a Chess.com PGN with clock annotations is comfortably larger.
  */
-export const LICHESS_PASTE_URL = "https://lichess.org/paste";
+export const LICHESS_PASTE_URL = `${LICHESS_ORIGIN}/paste`;
+
+/**
+ * Whether a URL is served by Lichess itself.
+ *
+ * Compared on the parsed origin rather than with a prefix test, so lookalikes
+ * such as `https://lichess.org.example.com/` and `https://evil/?x=lichess.org`
+ * are rejected. Used to make sure the game is never typed into a page that
+ * merely happens to be open in the tab we created.
+ *
+ * @param {string|undefined} rawUrl
+ * @returns {boolean}
+ */
+export function isLichessUrl(rawUrl) {
+  try {
+    return new URL(rawUrl ?? "").origin === LICHESS_ORIGIN;
+  } catch {
+    return false;
+  }
+}

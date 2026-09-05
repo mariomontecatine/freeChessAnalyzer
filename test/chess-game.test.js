@@ -7,6 +7,7 @@ import {
   archiveUrl,
   callbackUrl,
   findGameById,
+  isLichessUrl,
   LICHESS_PASTE_URL,
   parseGameRef,
   mentionsBothPlayers,
@@ -154,6 +155,14 @@ describe("archiveUrl", () => {
     const url = archiveUrl("../../pub/player/victim", { year: "2024", month: "05" });
     assert.ok(!url.includes("../"));
   });
+
+  it("does not throw when the PGN header is not a string", () => {
+    // pgnHeaders is remote JSON: White has no guaranteed type.
+    assert.equal(
+      archiveUrl(12345, { year: "2024", month: "05" }),
+      "https://api.chess.com/pub/player/12345/games/2024/05",
+    );
+  });
 });
 
 describe("findGameById", () => {
@@ -256,6 +265,35 @@ describe("mentionsBothPlayers", () => {
     assert.ok(!mentionsBothPlayers("a vs b", {}));
     assert.ok(!mentionsBothPlayers(undefined, headers));
     assert.ok(!mentionsBothPlayers("x", { White: "a" }));
+  });
+});
+
+describe("isLichessUrl", () => {
+  it("accepts pages served by Lichess itself", () => {
+    for (const url of [
+      "https://lichess.org/paste",
+      "https://lichess.org/",
+      "https://lichess.org/abcd1234?x=1#y",
+    ]) {
+      assert.ok(isLichessUrl(url), url);
+    }
+  });
+
+  it("rejects lookalikes, other schemes and missing URLs", () => {
+    const rejected = [
+      "https://lichess.org.evil.com/paste",
+      "https://evil.com/https://lichess.org/paste",
+      "https://evil.com/?next=https://lichess.org",
+      "http://lichess.org/paste", // downgraded scheme
+      "https://www.lichess.org/paste", // different origin, not served by lila
+      "javascript:alert(1)//lichess.org",
+      "not a url",
+      "",
+      undefined,
+    ];
+    for (const url of rejected) {
+      assert.equal(isLichessUrl(url), false, String(url));
+    }
   });
 });
 

@@ -73,9 +73,12 @@
 
     toast.textContent = message;
     toast.dataset.type = type === "error" ? "error" : "info";
-    requestAnimationFrame(() => {
-      toast.dataset.visible = "true";
-    });
+    // Flush layout so the transition has an opacity:0 to start from. A
+    // requestAnimationFrame would read better but never fires in a background
+    // tab, which is exactly where the later toasts land once the Lichess tab
+    // takes focus — the failure messages would then never be seen at all.
+    void toast.offsetWidth;
+    toast.dataset.visible = "true";
 
     hideTimer = setTimeout(() => {
       toast.dataset.visible = "false";
